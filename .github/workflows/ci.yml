@@ -1,0 +1,84 @@
+# Tests the skill's scripts. The harness job runs a real app's code, so like the template in
+# examples/compatibility.yml it has read-only permissions and no secrets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: shellcheck -x skills/trying-crates-on-laravel-rust-apps/scripts/try-app.sh
+      - run: node --check skills/trying-crates-on-laravel-rust-apps/scripts/find-apps.mjs
+      - name: The skill is found by the skills CLI
+        run: npx --yes skills add . --list | tee skills.txt && grep -q trying-crates-on-laravel-rust-apps skills.txt
+
+  refusals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The harness refuses what it must
+        run: |
+          set -u
+          script=skills/trying-crates-on-laravel-rust-apps/scripts/try-app.sh
+          expect_refusal() {
+              local name="$1" pattern="$2"; shift 2
+              if output="$("$@" 2>&1)"; then echo "::error::$name ran"; exit 1; fi
+              grep -q "$pattern" <<<"$output" || { echo "::error::$name: $output"; exit 1; }
+              echo "refused: $name"
+          }
+          sed 's/^REVIEWED=.*/REVIEWED=""/' tests/projects/rewind.sh >unreviewed.sh
+          sed 's/^REVISION=.*/REVISION="main"/' tests/projects/rewind.sh >branch.sh
+          expect_refusal "an unreviewed commit" "isn't marked as reviewed" env WORK_DIR="$RUNNER_TEMP/w" bash "$script" unreviewed.sh
+          expect_refusal "a branch instead of a commit" "full 40-character commit" env WORK_DIR="$RUNNER_TEMP/w" bash "$script" branch.sh
+          expect_refusal "an unreviewed latest commit outside CI" "only on a throwaway CI runner" env CI=false UPSTREAM=1 WORK_DIR="$RUNNER_TEMP/w" bash "$script" tests/projects/rewind.sh
+          mkdir -p "$RUNNER_TEMP/home/.aws" && touch "$RUNNER_TEMP/home/.aws/credentials"
+          expect_refusal "the host with credential files" "could read" env CI=false HOME="$RUNNER_TEMP/home" WORK_DIR="$RUNNER_TEMP/w" bash "$script" tests/projects/rewind.sh
+
+  harness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: A real app, with a crate that does nothing
+        run: bash skills/trying-crates-on-laravel-rust-apps/scripts/try-app.sh tests/projects/rewind.sh
+        env:
+          WORK_DIR: ${{ runner.temp }}/try-apps
+          FAKE_API_KEY: a-planted-value-the-app-must-not-see
+      - if: always()
+        run: cat "$RUNNER_TEMP/try-apps/rewind.md" >>"$GITHUB_STEP_SUMMARY"
+
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The sandbox recipe, with the tests run with no network
+        run: |
+          set -eu
+          docker volume create try-apps-work
+          docker run --rm -e CARGO_HOME=/work/.cargo -v try-apps-work:/work rust:1-bookworm bash -c '
+              git clone --quiet --filter=blob:none https://github.com/aaronarich/rewind /work/rewind &&
+              git -C /work/rewind -c advice.detachedHead=false checkout --quiet 10f0b228d6d40ed8ef4f0f90e4fd82ca66471b0b &&
+              cd /work/rewind && cargo fetch'
+          docker run --rm --network none -e CARGO_HOME=/work/.cargo -v try-apps-work:/work \
+              --cap-drop ALL --security-opt no-new-privileges rust:1-bookworm \
+              bash -c 'getent hosts github.com && exit 1; cd /work/rewind && cargo test --offline --no-fail-fast 2>&1 | grep "^test result" | tee /work/results.txt'
+          docker run --rm -v try-apps-work:/work rust:1-bookworm cat /work/results.txt | grep -q "test result"

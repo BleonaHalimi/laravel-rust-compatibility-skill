@@ -1,0 +1,77 @@
+# Tries the crate on real Laravel for Rust apps. Copy to .github/workflows/compatibility.yml,
+# put the project files in scripts/compatibility/projects/ and try-app.sh in scripts/compatibility/,
+# and list the apps in both matrices.
+#
+# The apps' code is untrusted, so the jobs get read-only permissions, no secrets, and run on
+# throwaway runners. Don't add `pull_request_target`: it would run with write access and secrets.
+name: Compatibility
+
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "scripts/compatibility/**"
+      - ".github/workflows/compatibility.yml"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pinned:
+    name: ${{ matrix.app }} (pinned)
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [starter, rewind]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            target/try-apps/${{ matrix.app }}
+      - run: bash scripts/compatibility/try-app.sh scripts/compatibility/projects/${{ matrix.app }}.sh
+        env:
+          WORK_DIR: target/try-apps
+      - if: always()
+        run: cat target/try-apps/${{ matrix.app }}.md >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.app }}-pinned
+          path: |
+            target/try-apps/${{ matrix.app }}.md
+            target/try-apps/${{ matrix.app }}-logs
+
+  # The latest commit of each app hasn't been reviewed: it runs only here, sandboxed, and may fail.
+  upstream:
+    name: ${{ matrix.app }} (latest commit)
+    if: github.event_name != 'pull_request'
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [starter, rewind]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/compatibility/try-app.sh scripts/compatibility/projects/${{ matrix.app }}.sh
+        env:
+          WORK_DIR: target/try-apps
+          UPSTREAM: "1"
+      - if: always()
+        run: cat target/try-apps/${{ matrix.app }}.md >>"$GITHUB_STEP_SUMMARY"

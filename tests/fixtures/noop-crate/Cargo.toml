@@ -1,0 +1,8 @@
+# A crate that does nothing, for testing the harness itself: adding it must break no test.
+[package]
+name = "noop-crate"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
