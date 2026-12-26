@@ -32,6 +32,13 @@ It's for compatibility testing only. It won't help find or exploit vulnerabiliti
 npx skills add BleonaHalimi/laravel-rust-compatibility-skill
 ```
 
+Or, in Claude Code, as a plugin:
+
+```shell
+claude plugin marketplace add BleonaHalimi/laravel-rust-compatibility-skill
+claude plugin install trying-crates-on-laravel-rust-apps@laravel-rust-compatibility-skill
+```
+
 ## Use
 
 ```shell

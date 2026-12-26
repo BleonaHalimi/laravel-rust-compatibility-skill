@@ -1,0 +1,17 @@
+{
+  "name": "laravel-rust-compatibility-skill",
+  "owner": {
+    "name": "Bleona Halimi",
+    "url": "https://github.com/BleonaHalimi"
+  },
+  "metadata": {
+    "description": "Safely test a Laravel Rust crate against real, pinned and reviewed apps from GitHub."
+  },
+  "plugins": [
+    {
+      "name": "trying-crates-on-laravel-rust-apps",
+      "source": "./",
+      "description": "Safely test a Laravel Rust crate against real, pinned and reviewed apps from GitHub."
+    }
+  ]
+}
